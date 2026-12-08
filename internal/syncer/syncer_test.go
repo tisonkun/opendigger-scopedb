@@ -253,3 +253,18 @@ func TestSyncHourUncertain5xxDoesNotRetryBatchAndMarksFailed(t *testing.T) {
 		t.Fatalf("error %v, calls %v", err, f.calls)
 	}
 }
+
+func TestSyncHourGroupsBatchesByUTCDay(t *testing.T) {
+	f := fixture{t: t}
+	for i, timestamp := range []string{"2026-12-07T00:00:00Z", "2026-12-06T00:30:00+01:00", "2026-12-06T12:00:00Z", "2026-12-05T23:00:00Z", "2026-12-07T00:30:00+01:00", "2026-12-06T23:30:00-01:00"} {
+		f.archive = append(f.archive, fmt.Sprintf(`{"id":%d,"created_at":%q}`, i, timestamp))
+	}
+	got, err := f.syncer(syncer.Config{Workers: 1, MaxBatchBytes: 1 << 20}).SyncHour(t.Context(), hour, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"1", "3"}, {"2", "4"}, {"0", "5"}}
+	if got.IngestedRows != 6 || got.Batches != 3 || !reflect.DeepEqual(f.batches, want) {
+		t.Fatalf("result %+v, batches %v, want %v", got, f.batches, want)
+	}
+}

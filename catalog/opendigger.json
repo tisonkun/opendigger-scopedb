@@ -143,6 +143,194 @@
           "updated_at DESC"
         ]
       }
+    },
+    {
+      "name": "labels",
+      "comment": "Curated OpenDigger taxonomy labels synced from X-lab2017/open-digger labeled_data/",
+      "columns": [
+        {
+          "name": "id",
+          "data_type": "string",
+          "comment": "Canonical label identifier (e.g. :companies/pingcap/tidb)"
+        },
+        {
+          "name": "type",
+          "data_type": "string",
+          "comment": "Label type (Project, Company, Foundation, Division-0, etc.)"
+        },
+        {
+          "name": "name",
+          "data_type": "string",
+          "comment": "English label display name"
+        },
+        {
+          "name": "name_zh",
+          "data_type": "string",
+          "comment": "Chinese label display name when available"
+        },
+        {
+          "name": "description",
+          "data_type": "string",
+          "comment": "English label description"
+        },
+        {
+          "name": "description_zh",
+          "data_type": "string",
+          "comment": "Chinese label description when available"
+        },
+        {
+          "name": "children",
+          "data_type": "array",
+          "comment": "Direct child label identifiers"
+        },
+        {
+          "name": "parents",
+          "data_type": "array",
+          "comment": "Direct parent label identifiers"
+        },
+        {
+          "name": "meta",
+          "data_type": "object",
+          "comment": "Raw label metadata object from YAML"
+        },
+        {
+          "name": "updated_at",
+          "data_type": "timestamp",
+          "comment": "UTC timestamp when labels were synced"
+        }
+      ],
+      "cluster_by": [
+        "type",
+        "id"
+      ],
+      "distinct": {
+        "on": [],
+        "by": []
+      }
+    },
+    {
+      "name": "flatten_labels",
+      "comment": "Flattened label-to-entity mappings expanded recursively from OpenDigger labeled_data/",
+      "columns": [
+        {
+          "name": "id",
+          "data_type": "string",
+          "comment": "Canonical label identifier"
+        },
+        {
+          "name": "type",
+          "data_type": "string",
+          "comment": "Label type"
+        },
+        {
+          "name": "name",
+          "data_type": "string",
+          "comment": "English label display name"
+        },
+        {
+          "name": "name_zh",
+          "data_type": "string",
+          "comment": "Chinese label display name when available"
+        },
+        {
+          "name": "platform",
+          "data_type": "string",
+          "comment": "Code hosting platform name (GitHub, Gitee, AtomGit, GitLab.com, etc.)"
+        },
+        {
+          "name": "entity_id",
+          "data_type": "int",
+          "comment": "Platform-specific numeric Repo, Org, or User ID"
+        },
+        {
+          "name": "entity_type",
+          "data_type": "string",
+          "comment": "Entity kind: Repo, Org, or User"
+        },
+        {
+          "name": "entity_name",
+          "data_type": "string",
+          "comment": "Canonical repository, organization, or user name"
+        },
+        {
+          "name": "updated_at",
+          "data_type": "timestamp",
+          "comment": "UTC timestamp when labels were synced"
+        }
+      ],
+      "cluster_by": [
+        "platform",
+        "entity_type",
+        "entity_id"
+      ],
+      "distinct": {
+        "on": [],
+        "by": []
+      }
+    },
+    {
+      "name": "label_hierarchy",
+      "comment": "Transitive parent-child label hierarchy derived from OpenDigger labeled_data/",
+      "columns": [
+        {
+          "name": "id",
+          "data_type": "string",
+          "comment": "Descendant label identifier"
+        },
+        {
+          "name": "type",
+          "data_type": "string",
+          "comment": "Descendant label type"
+        },
+        {
+          "name": "name",
+          "data_type": "string",
+          "comment": "Descendant English name"
+        },
+        {
+          "name": "name_zh",
+          "data_type": "string",
+          "comment": "Descendant Chinese name when available"
+        },
+        {
+          "name": "parent_id",
+          "data_type": "string",
+          "comment": "Ancestor label identifier"
+        },
+        {
+          "name": "parent_type",
+          "data_type": "string",
+          "comment": "Ancestor label type"
+        },
+        {
+          "name": "parent_name",
+          "data_type": "string",
+          "comment": "Ancestor English name"
+        },
+        {
+          "name": "parent_name_zh",
+          "data_type": "string",
+          "comment": "Ancestor Chinese name when available"
+        },
+        {
+          "name": "level",
+          "data_type": "int",
+          "comment": "Shortest hop distance from descendant to ancestor (1 = direct parent)"
+        },
+        {
+          "name": "updated_at",
+          "data_type": "timestamp",
+          "comment": "UTC timestamp when labels were synced"
+        }
+      ],
+      "cluster_by": [
+        "parent_id",
+        "id"
+      ],
+      "distinct": {
+        "on": [],
+        "by": []
+      }
     }
   ],
   "views": [

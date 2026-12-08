@@ -1,0 +1,39 @@
+name: Sync OpenDigger Labels
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      tarball_url:
+        description: "OpenDigger repository tarball URL"
+        required: false
+        default: "https://codeload.github.com/X-lab2017/open-digger/tar.gz/refs/heads/master"
+        type: string
+
+concurrency:
+  group: opendigger-scopedb-labels
+  cancel-in-progress: false
+
+jobs:
+  sync-labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Sync labeled_data to ScopeDB
+        env:
+          SCOPEDB_ENDPOINT: ${{ vars.SCOPEDB_ENDPOINT || 'https://ap-southeast-1.aws.scopedb.cloud' }}
+          SCOPEDB_API_KEY: ${{ secrets.SCOPEDB_API_KEY }}
+          SCOPEDB_DATABASE: ${{ vars.SCOPEDB_DATABASE || 'scopedb' }}
+          SCOPEDB_SCHEMA: ${{ vars.SCOPEDB_SCHEMA || 'opendigger' }}
+        run: |
+          go run ./cmd/sync sync-labels \
+            --tarball-url "${{ inputs.tarball_url || 'https://codeload.github.com/X-lab2017/open-digger/tar.gz/refs/heads/master' }}" \
+            --ensure-catalog

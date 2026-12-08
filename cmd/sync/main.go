@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/tisonkun/opendigger-scopedb/internal/labels"
 	"github.com/tisonkun/opendigger-scopedb/internal/r2"
 	"github.com/tisonkun/opendigger-scopedb/internal/scopedb"
 	"github.com/tisonkun/opendigger-scopedb/internal/syncer"
@@ -24,17 +26,22 @@ func env(key, fallback string) string {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: sync {apply-catalog|catchup|backfill} [flags]")
+		return errors.New("usage: sync {apply-catalog|catchup|backfill|sync-labels} [flags]")
 	}
 	command := args[0]
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	catalog := fs.String("catalog", "catalog/opendigger.json", "schema catalog file")
-	var ensure, force bool
+	var ensure, force, dryRun bool
 	var workers, lookback, lag int
-	var from, to string
+	var from, to, dir, tarballURL string
 	switch command {
 	case "apply-catalog":
 		ensure = true
+	case "sync-labels":
+		fs.StringVar(&dir, "dir", "", "read labels from a local directory")
+		fs.StringVar(&tarballURL, "tarball-url", labels.DefaultTarballURL, "OpenDigger tarball URL")
+		fs.BoolVar(&dryRun, "dry-run", false, "parse labels and print row counts")
+		fs.BoolVar(&ensure, "ensure-catalog", false, "apply the catalog before syncing")
 	case "catchup", "backfill":
 		fs.BoolVar(&ensure, "ensure-catalog", false, "apply the catalog before syncing")
 		fs.BoolVar(&force, "force", false, "delete and replay matching hours")
@@ -56,12 +63,12 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 	apiKey := os.Getenv("SCOPEDB_API_KEY")
-	if apiKey == "" {
+	if !dryRun && apiKey == "" {
 		return errors.New("SCOPEDB_API_KEY is required")
 	}
 	cfg := syncer.Config{Database: env("SCOPEDB_DATABASE", "scopedb"), Schema: env("SCOPEDB_SCHEMA", "opendigger"), Workers: workers}
 	db := scopedb.NewClient(os.Getenv("SCOPEDB_ENDPOINT"), apiKey, nil)
-	if ensure {
+	if ensure && !dryRun {
 		data, err := os.ReadFile(*catalog)
 		if err != nil {
 			return err
@@ -69,6 +76,29 @@ func run(ctx context.Context, args []string) error {
 		if err := db.EnsureSchema(ctx, cfg.Database, cfg.Schema, data); err != nil {
 			return err
 		}
+	}
+	if command == "sync-labels" {
+		start := time.Now()
+		var ds *labels.Dataset
+		var err error
+		if dir != "" {
+			ds, err = labels.LoadFromDir(dir)
+		} else {
+			ds, err = labels.LoadFromTarballURL(ctx, tarballURL, nil)
+		}
+		if err != nil {
+			return err
+		}
+		if dryRun {
+			log.Printf("dry-run labels=%d flattened=%d hierarchy=%d", len(ds.Labels), len(ds.Flattened), len(ds.Hierarchy))
+			return nil
+		}
+		result, err := labels.Sync(ctx, db, cfg.Database, cfg.Schema, ds)
+		if err != nil {
+			return err
+		}
+		log.Printf("labels=%d flattened=%d hierarchy=%d elapsed=%s", result.Labels, result.Flattened, result.Hierarchy, time.Since(start).Round(time.Millisecond))
+		return nil
 	}
 	s := syncer.New(r2.NewClient(os.Getenv("R2_BASE_URL"), nil), db, cfg)
 	var err error

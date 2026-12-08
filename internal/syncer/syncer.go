@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,25 +72,30 @@ func New(r2Client *r2.Client, dbClient *scopedb.Client, cfg Config) *Syncer {
 }
 
 func BuildEventRow(rawLine []byte, archiveHour string) (eventID string, rowJSON []byte, ok bool) {
+	id, _, row, ok := buildEventRowWithDay(rawLine, archiveHour)
+	return id, row, ok
+}
+
+func buildEventRowWithDay(rawLine []byte, archiveHour string) (eventID string, utcDay string, rowJSON []byte, ok bool) {
 	var event struct {
 		ID        json.RawMessage
 		CreatedAt *time.Time `json:"created_at"`
 	}
 	if json.Unmarshal(rawLine, &event) != nil || len(event.ID) == 0 {
-		return "", nil, false
+		return "", "", nil, false
 	}
 	switch b := event.ID[0]; {
 	case b == '"':
 		if json.Unmarshal(event.ID, &eventID) != nil || eventID == "" {
-			return "", nil, false
+			return "", "", nil, false
 		}
 	case b == '-' || (b >= '0' && b <= '9'):
 		eventID = string(event.ID)
 	default:
-		return "", nil, false
+		return "", "", nil, false
 	}
 	if event.CreatedAt == nil {
-		return "", nil, false
+		return "", "", nil, false
 	}
 	row := struct {
 		Time    string          `json:"event_time"`
@@ -101,9 +107,9 @@ func BuildEventRow(rawLine []byte, archiveHour string) (eventID string, rowJSON 
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if enc.Encode(row) != nil {
-		return "", nil, false
+		return "", "", nil, false
 	}
-	return eventID, bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), true
+	return eventID, event.CreatedAt.UTC().Format(time.DateOnly), bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), true
 }
 
 func (s *Syncer) writeCheckpoint(ctx context.Context, cp Checkpoint) error {
@@ -210,23 +216,22 @@ func (s *Syncer) ingestHour(ctx context.Context, result *SyncResult) error {
 		}()
 	}
 	seen := make(map[string]struct{})
-	var batch []byte
-	rows := 0
-	flush := func() error {
-		if rows == 0 {
-			return nil
-		}
+	type dayBatch struct {
+		data []byte
+		rows int
+	}
+	dayBatches := make(map[string]*dayBatch)
+	flush := func(b *dayBatch) error {
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
-		case batches <- batch:
-			batch = nil
-			rows = 0
+		case batches <- b.data:
+			*b = dayBatch{}
 			return nil
 		}
 	}
 	err := s.archives.StreamArchive(ctx, result.HourUTC, func(line []byte) error {
-		id, row, ok := BuildEventRow(line, result.HourUTC)
+		id, utcDay, row, ok := buildEventRowWithDay(line, result.HourUTC)
 		if !ok {
 			result.SkippedInvalid++
 			return nil
@@ -236,21 +241,37 @@ func (s *Syncer) ingestHour(ctx context.Context, result *SyncResult) error {
 			return nil
 		}
 		seen[id] = struct{}{}
-		if len(batch)+len(row)+1 > s.cfg.MaxBatchBytes {
-			if err := flush(); err != nil {
+		b := dayBatches[utcDay]
+		if b == nil {
+			b = &dayBatch{}
+			dayBatches[utcDay] = b
+		}
+		if b.rows > 0 && len(b.data)+len(row)+1 > s.cfg.MaxBatchBytes {
+			if err := flush(b); err != nil {
 				return err
 			}
 		}
-		batch = append(batch, row...)
-		batch = append(batch, '\n')
-		rows++
-		if rows == s.cfg.MaxBatchRows || len(batch) >= s.cfg.MaxBatchBytes {
-			return flush()
+		b.data = append(b.data, row...)
+		b.data = append(b.data, '\n')
+		b.rows++
+		if b.rows == s.cfg.MaxBatchRows || len(b.data) >= s.cfg.MaxBatchBytes {
+			return flush(b)
 		}
 		return nil
 	})
 	if err == nil {
-		err = flush()
+		var days []string
+		for day, b := range dayBatches {
+			if b.rows > 0 {
+				days = append(days, day)
+			}
+		}
+		slices.Sort(days)
+		for _, day := range days {
+			if err = flush(dayBatches[day]); err != nil {
+				break
+			}
+		}
 	}
 	if err != nil {
 		cancel(err)
