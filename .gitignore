@@ -1,0 +1,6 @@
+/bin/
+/dist/
+*.out
+.env
+.env.*
+!.env.example

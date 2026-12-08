@@ -1,0 +1,155 @@
+{
+  "name": "opendigger",
+  "comment": "OpenDigger GitHub public events mirror synced from Cloudflare R2",
+  "tables": [
+    {
+      "name": "github_events",
+      "comment": "GitHub public events ingested from OpenDigger hourly archives (gharchive.open-digger.net)",
+      "columns": [
+        {
+          "name": "event_time",
+          "data_type": "timestamp",
+          "comment": "Event creation timestamp in UTC (created_at)"
+        },
+        {
+          "name": "event_id",
+          "data_type": "string",
+          "comment": "GitHub event identifier"
+        },
+        {
+          "name": "archive_hour",
+          "data_type": "string",
+          "comment": "Source archive hour key (YYYY-MM-DD-H UTC) used for idempotent per-hour replay and rollback"
+        },
+        {
+          "name": "payload",
+          "data_type": "object",
+          "comment": "Complete raw GitHub event JSON object",
+          "indexes": [
+            {
+              "type": "search",
+              "analyzer": {
+                "patterns": [
+                  "[A-Za-z0-9]+|[^\\x00-\\x7F]",
+                  "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",
+                  "v?[0-9]+\\.[0-9]+(?:\\.[0-9]+)?"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "event_type",
+          "data_type": "string",
+          "expression": "payload['type']",
+          "comment": "GitHub event type (PushEvent, PullRequestEvent, WatchEvent, etc.)"
+        },
+        {
+          "name": "action",
+          "data_type": "string",
+          "expression": "payload['payload']['action']",
+          "comment": "Event action (opened, closed, merged, created, started, etc.)"
+        },
+        {
+          "name": "repo_id",
+          "data_type": "int",
+          "expression": "payload['repo']['id']",
+          "comment": "Immutable GitHub repository numeric ID"
+        },
+        {
+          "name": "repo_name",
+          "data_type": "string",
+          "expression": "payload['repo']['name']",
+          "comment": "Repository full name (owner/repo) at event time"
+        },
+        {
+          "name": "actor_id",
+          "data_type": "int",
+          "expression": "payload['actor']['id']",
+          "comment": "Immutable GitHub actor numeric ID"
+        },
+        {
+          "name": "actor_login",
+          "data_type": "string",
+          "expression": "payload['actor']['login']",
+          "comment": "GitHub actor login name"
+        },
+        {
+          "name": "org_id",
+          "data_type": "int",
+          "expression": "payload['org']['id']",
+          "comment": "Immutable GitHub organization numeric ID when present"
+        },
+        {
+          "name": "org_login",
+          "data_type": "string",
+          "expression": "payload['org']['login']",
+          "comment": "GitHub organization login name when present"
+        }
+      ],
+      "partition_by": [
+        "trunc(event_time, unit => 'day')"
+      ],
+      "cluster_by": [
+        "event_type",
+        "repo_id",
+        "event_time"
+      ],
+      "distinct": {
+        "on": [],
+        "by": []
+      }
+    },
+    {
+      "name": "ingest_checkpoints",
+      "comment": "Per-hour ingestion state for idempotent catchup, backfill, and failure recovery",
+      "columns": [
+        {
+          "name": "hour_utc",
+          "data_type": "string",
+          "comment": "Archive hour key in YYYY-MM-DD-H UTC format"
+        },
+        {
+          "name": "status",
+          "data_type": "string",
+          "comment": "State of the hour: in_progress, completed, or failed"
+        },
+        {
+          "name": "manifest_sha256",
+          "data_type": "string",
+          "comment": "SHA-256 digest of the source manifest.json or archive"
+        },
+        {
+          "name": "manifest_events",
+          "data_type": "int",
+          "comment": "Expected event count declared in manifest.json"
+        },
+        {
+          "name": "ingested_rows",
+          "data_type": "int",
+          "comment": "Deduplicated rows committed to github_events for this hour"
+        },
+        {
+          "name": "updated_at",
+          "data_type": "timestamp",
+          "comment": "UTC timestamp when this checkpoint state was recorded"
+        }
+      ],
+      "distinct": {
+        "on": [
+          "hour_utc"
+        ],
+        "by": [
+          "updated_at DESC"
+        ]
+      }
+    }
+  ],
+  "views": [
+    {
+      "name": "github_events_dedup",
+      "comment": "Deduplicated view over github_events for strict event_id uniqueness on narrow filters",
+      "statement": "FROM opendigger.github_events DISTINCT ON event_id BY event_time DESC"
+    }
+  ]
+}

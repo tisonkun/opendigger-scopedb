@@ -1,0 +1,45 @@
+name: Hourly OpenDigger R2 Sync
+
+on:
+  schedule:
+    - cron: "20 * * * *"
+  workflow_dispatch:
+    inputs:
+      lookback_hours:
+        description: "Number of recent hours to check and catch up"
+        required: false
+        default: "24"
+        type: string
+      lag_hours:
+        description: "UTC hour lag behind current time to wait for R2 publication"
+        required: false
+        default: "2"
+        type: string
+
+concurrency:
+  group: opendigger-scopedb-sync
+  cancel-in-progress: false
+
+jobs:
+  catchup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run hourly catchup sync
+        env:
+          SCOPEDB_ENDPOINT: ${{ vars.SCOPEDB_ENDPOINT || 'https://ap-southeast-1.aws.scopedb.cloud' }}
+          SCOPEDB_API_KEY: ${{ secrets.SCOPEDB_API_KEY }}
+          SCOPEDB_DATABASE: ${{ vars.SCOPEDB_DATABASE || 'scopedb' }}
+          SCOPEDB_SCHEMA: ${{ vars.SCOPEDB_SCHEMA || 'opendigger' }}
+        run: |
+          go run ./cmd/sync catchup \
+            --lookback-hours "${{ inputs.lookback_hours || '24' }}" \
+            --lag-hours "${{ inputs.lag_hours || '2' }}" \
+            --ensure-catalog

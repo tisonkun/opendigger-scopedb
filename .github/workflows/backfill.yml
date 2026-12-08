@@ -1,0 +1,58 @@
+name: Backfill OpenDigger R2 Hours
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_hour:
+        description: "Start UTC hour inclusive (YYYY-MM-DD-H, e.g. 2026-12-01-0)"
+        required: true
+        type: string
+      to_hour:
+        description: "End UTC hour inclusive (YYYY-MM-DD-H, e.g. 2026-12-07-23)"
+        required: true
+        type: string
+      force:
+        description: "Force re-ingest even if hour is already completed in ingest_checkpoints"
+        required: false
+        default: false
+        type: boolean
+      workers:
+        description: "Number of concurrent HTTP batch upload workers per hour (1-8)"
+        required: false
+        default: "4"
+        type: string
+
+concurrency:
+  group: opendigger-scopedb-sync
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run range backfill
+        env:
+          SCOPEDB_ENDPOINT: ${{ vars.SCOPEDB_ENDPOINT || 'https://ap-southeast-1.aws.scopedb.cloud' }}
+          SCOPEDB_API_KEY: ${{ secrets.SCOPEDB_API_KEY }}
+          SCOPEDB_DATABASE: ${{ vars.SCOPEDB_DATABASE || 'scopedb' }}
+          SCOPEDB_SCHEMA: ${{ vars.SCOPEDB_SCHEMA || 'opendigger' }}
+        run: |
+          args=(
+            backfill
+            --from "${{ inputs.from_hour }}"
+            --to "${{ inputs.to_hour }}"
+            --workers "${{ inputs.workers || '4' }}"
+            --ensure-catalog
+          )
+          if [ "${{ inputs.force }}" = "true" ]; then
+            args+=(--force)
+          fi
+          go run ./cmd/sync "${args[@]}"
