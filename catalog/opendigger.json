@@ -88,7 +88,7 @@
         }
       ],
       "partition_by": [
-        "trunc(event_time, unit => 'day')"
+        "floor(event_time, n => 24, unit => 'hour')"
       ],
       "cluster_by": [
         "event_type",
